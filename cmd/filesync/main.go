@@ -24,13 +24,20 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 
+	hadErrors := false
+
 	for _, entry := range entries {
 		if entry.Error != "" {
 			fmt.Fprintf(stdout, "ERROR %s: %s\n", entry.Path, entry.Error)
+			hadErrors = true
 			continue
 		}
 
 		fmt.Fprintf(stdout, "%s\t%d\t%s\n", entry.Path, entry.Size, entry.SHA256)
+	}
+
+	if hadErrors {
+		return 1
 	}
 
 	return 0

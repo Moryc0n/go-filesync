@@ -33,3 +33,16 @@ func TestRunScanPrintsFileMetadata(t *testing.T) {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
 }
+
+func TestRunScanReturnsCodeOneForMissingFolder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"scan", root}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("expected code 1, got %d", code)
+	}
+}
