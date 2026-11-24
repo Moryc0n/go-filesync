@@ -111,3 +111,36 @@ func TestManifestEntryEncodesJSON(t *testing.T) {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }
+func TestRunScanRejectsInvalidArguments(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"scan"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("got exit code %d, want 2", code)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %q", stdout.String())
+	}
+	if stderr.String() != "usage: filesync scan <folder> [--json]\n" {
+		t.Fatalf("unexpected stderr: %q", stderr.String())
+	}
+}
+
+func TestRunScanRejectsUnknownFlag(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"scan", t.TempDir(), "--wrong"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("got exit code %d, want 2", code)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %q", stdout.String())
+	}
+	if stderr.String() != "usage: filesync scan <folder> [--json]\n" {
+		t.Fatalf("unexpected stderr: %q", stderr.String())
+	}
+}
