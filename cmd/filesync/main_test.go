@@ -91,3 +91,23 @@ func TestRunScanJSONPrintsManifest(t *testing.T) {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
 }
+
+func TestManifestEntryEncodesJSON(t *testing.T) {
+	entry := ManifestEntry{
+		Path:   "hello.txt",
+		Size:   5,
+		SHA256: "abc123",
+	}
+
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := string(data)
+	want := `{"path":"hello.txt","size":5,"sha256":"abc123"}`
+
+	if got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}

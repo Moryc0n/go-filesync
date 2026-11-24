@@ -9,6 +9,13 @@ import (
 	"filesync/internal/scanner"
 )
 
+type ManifestEntry struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Error  string `json:"error,omitempty"`
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -26,17 +33,14 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	if len(args) == 3 {
-		manifest := make([]map[string]interface{}, 0, len(entries))
+		manifest := make([]ManifestEntry, 0, len(entries))
 
 		for _, entry := range entries {
-			item := map[string]interface{}{
-				"path":   entry.Path,
-				"size":   entry.Size,
-				"sha256": entry.SHA256,
-			}
-
-			if entry.Error != "" {
-				item["error"] = entry.Error
+			item := ManifestEntry{
+				Path:   entry.Path,
+				Size:   entry.Size,
+				SHA256: entry.SHA256,
+				Error:  entry.Error,
 			}
 
 			manifest = append(manifest, item)
