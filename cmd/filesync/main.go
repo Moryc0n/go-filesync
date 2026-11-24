@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"filesync/internal/diff"
 	"filesync/internal/scanner"
 )
 
@@ -21,9 +22,78 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer, stderr io.Writer) int {
-	if len(args) < 2 || len(args) > 3 || args[0] != "scan" || (len(args) == 3 && args[2] != "--json") {
+	validArgs := false
+
+	if len(args) >= 1 && args[0] == "scan" {
+		validArgs = len(args) == 2 ||
+			(len(args) == 3 && args[2] == "--json")
+	}
+
+	if len(args) >= 1 && args[0] == "diff" {
+		validArgs = len(args) == 3
+	}
+
+	if !validArgs {
 		fmt.Fprintln(stderr, "usage: filesync scan <folder> [--json]")
 		return 2
+	}
+
+	if args[0] == "diff" {
+		oldData, err := os.ReadFile(args[1])
+		if err != nil {
+			fmt.Fprintf(stderr, "read old manifest failed: %v\n", err)
+			return 1
+		}
+
+		newData, err := os.ReadFile(args[2])
+		if err != nil {
+			fmt.Fprintf(stderr, "read new manifest failed: %v\n", err)
+			return 1
+		}
+
+		var oldManifest []ManifestEntry
+		if err := json.Unmarshal(oldData, &oldManifest); err != nil {
+			fmt.Fprintf(stderr, "parse old manifest failed: %v\n", err)
+			return 1
+		}
+
+		var newManifest []ManifestEntry
+		if err := json.Unmarshal(newData, &newManifest); err != nil {
+			fmt.Fprintf(stderr, "parse new manifest failed: %v\n", err)
+			return 1
+		}
+
+		oldEntries := make([]diff.Entry, 0, len(oldManifest))
+		for _, entry := range oldManifest {
+			oldEntries = append(oldEntries, diff.Entry{
+				Path:   entry.Path,
+				Size:   entry.Size,
+				SHA256: entry.SHA256,
+			})
+		}
+
+		newEntries := make([]diff.Entry, 0, len(newManifest))
+		for _, entry := range newManifest {
+			newEntries = append(newEntries, diff.Entry{
+				Path:   entry.Path,
+				Size:   entry.Size,
+				SHA256: entry.SHA256,
+			})
+		}
+
+		result := diff.Compare(oldEntries, newEntries)
+
+		for _, path := range result.Added {
+			fmt.Fprintf(stdout, "ADDED\t%s\n", path)
+		}
+		for _, path := range result.Modified {
+			fmt.Fprintf(stdout, "MODIFIED\t%s\n", path)
+		}
+		for _, path := range result.Deleted {
+			fmt.Fprintf(stdout, "DELETED\t%s\n", path)
+		}
+
+		return 0
 	}
 
 	entries, err := scanner.Scan(args[1], scanner.ErrSkip)

@@ -144,3 +144,47 @@ func TestRunScanRejectsUnknownFlag(t *testing.T) {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}
 }
+
+func TestRunDiffPrintsChanges(t *testing.T) {
+	root := t.TempDir()
+	oldPath := filepath.Join(root, "old.json")
+	newPath := filepath.Join(root, "new.json")
+
+	oldManifest := []ManifestEntry{
+		{Path: "same.txt", Size: 5, SHA256: "same"},
+		{Path: "changed.txt", Size: 5, SHA256: "old"},
+		{Path: "deleted.txt", Size: 7, SHA256: "deleted"},
+	}
+	newManifest := []ManifestEntry{
+		{Path: "same.txt", Size: 5, SHA256: "same"},
+		{Path: "changed.txt", Size: 8, SHA256: "new"},
+		{Path: "added.txt", Size: 6, SHA256: "added"},
+	}
+
+	oldData, err := json.Marshal(oldManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newData, err := json.Marshal(newManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldPath, oldData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newPath, newData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	code := run([]string{"diff", oldPath, newPath}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("got exit code %d, want 0; stderr: %s", code, stderr.String())
+	}
+	want := "ADDED\tadded.txt\nMODIFIED\tchanged.txt\nDELETED\tdeleted.txt\n"
+	if stdout.String() != want {
+		t.Fatalf("got output %q, want %q", stdout.String(), want)
+	}
+}
