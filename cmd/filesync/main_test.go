@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,5 +45,49 @@ func TestRunScanReturnsCodeOneForMissingFolder(t *testing.T) {
 
 	if code != 1 {
 		t.Fatalf("expected code 1, got %d", code)
+	}
+}
+
+func TestRunScanJSONPrintsManifest(t *testing.T) {
+	root := t.TempDir()
+	filePath := filepath.Join(root, "hello.txt")
+
+	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"scan", root, "--json"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("got exit code %d, want 0; stderr: %s", code, stderr.String())
+	}
+
+	var manifest []struct {
+		Path   string `json:"path"`
+		Size   int64  `json:"size"`
+		SHA256 string `json:"sha256"`
+	}
+
+	if err := json.Unmarshal(stdout.Bytes(), &manifest); err != nil {
+		t.Fatalf("output is not valid JSON: %v; output: %s", err, stdout.String())
+	}
+
+	if len(manifest) != 1 {
+		t.Fatalf("expected 1 manifest entry, got %d", len(manifest))
+	}
+	if !strings.HasSuffix(manifest[0].Path, "hello.txt") {
+		t.Fatalf("expected path to end with hello.txt, got %q", manifest[0].Path)
+	}
+	if manifest[0].Size != 5 {
+		t.Fatalf("expected size 5, got %d", manifest[0].Size)
+	}
+	if manifest[0].SHA256 == "" {
+		t.Fatal("expected SHA-256 in manifest")
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
 }
