@@ -25,10 +25,18 @@ const (
 func Scan(root string, mode ScanMode) ([]Entry, error) {
 	var entries []Entry
 
+	toManifestPath := func(path string) string {
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return filepath.ToSlash(path)
+		}
+		return filepath.ToSlash(relative)
+	}
+
 	// записать ошибочный файл
 	addError := func(path string, scanErr error) {
 		entries = append(entries, Entry{
-			Path:  path,
+			Path:  toManifestPath(path),
 			Error: scanErr.Error(),
 		})
 	}
@@ -103,7 +111,7 @@ func Scan(root string, mode ScanMode) ([]Entry, error) {
 
 		// добавляем безошибочную запись в динамич. список
 		entries = append(entries, Entry{
-			Path:   path,
+			Path:   toManifestPath(path),
 			Size:   info.Size(),
 			SHA256: hex.EncodeToString(hash.Sum(nil)),
 		})
