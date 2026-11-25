@@ -1,5 +1,7 @@
 package diff
 
+import "sort"
+
 type Entry struct {
 	Path   string
 	Size   int64
@@ -42,6 +44,10 @@ func Compare(oldEntries, newEntries []Entry) Result {
 			result.Deleted = append(result.Deleted, entry.Path)
 		}
 	}
+
+	sort.Strings(result.Added)
+	sort.Strings(result.Modified)
+	sort.Strings(result.Deleted)
 
 	return result
 }

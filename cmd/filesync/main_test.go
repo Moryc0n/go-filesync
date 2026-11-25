@@ -78,15 +78,19 @@ func TestRunScanJSONPrintsManifest(t *testing.T) {
 	if len(manifest) != 1 {
 		t.Fatalf("expected 1 manifest entry, got %d", len(manifest))
 	}
+
 	if !strings.HasSuffix(manifest[0].Path, "hello.txt") {
 		t.Fatalf("expected path to end with hello.txt, got %q", manifest[0].Path)
 	}
+
 	if manifest[0].Size != 5 {
 		t.Fatalf("expected size 5, got %d", manifest[0].Size)
 	}
+
 	if manifest[0].SHA256 == "" {
 		t.Fatal("expected SHA-256 in manifest")
 	}
+
 	if stderr.Len() != 0 {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
@@ -120,9 +124,11 @@ func TestRunScanRejectsInvalidArguments(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("got exit code %d, want 2", code)
 	}
+
 	if stdout.Len() != 0 {
 		t.Fatalf("unexpected stdout: %q", stdout.String())
 	}
+
 	if stderr.String() != "usage: filesync scan <folder> [--json]\n" {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}
@@ -137,9 +143,11 @@ func TestRunScanRejectsUnknownFlag(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("got exit code %d, want 2", code)
 	}
+
 	if stdout.Len() != 0 {
 		t.Fatalf("unexpected stdout: %q", stdout.String())
 	}
+
 	if stderr.String() != "usage: filesync scan <folder> [--json]\n" {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}
@@ -155,6 +163,7 @@ func TestRunDiffPrintsChanges(t *testing.T) {
 		{Path: "changed.txt", Size: 5, SHA256: "old"},
 		{Path: "deleted.txt", Size: 7, SHA256: "deleted"},
 	}
+
 	newManifest := []ManifestEntry{
 		{Path: "same.txt", Size: 5, SHA256: "same"},
 		{Path: "changed.txt", Size: 8, SHA256: "new"},
@@ -165,13 +174,16 @@ func TestRunDiffPrintsChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	newData, err := json.Marshal(newManifest)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(oldPath, oldData, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(newPath, newData, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -186,5 +198,25 @@ func TestRunDiffPrintsChanges(t *testing.T) {
 	want := "ADDED\tadded.txt\nMODIFIED\tchanged.txt\nDELETED\tdeleted.txt\n"
 	if stdout.String() != want {
 		t.Fatalf("got output %q, want %q", stdout.String(), want)
+	}
+}
+
+func TestRunDiffRejectsInvalidArguments(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"diff"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("got exit code %d, want 2", code)
+	}
+
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %q", stdout.String())
+	}
+
+	want := "usage: filesync diff <old.json> <new.json>\n"
+	if stderr.String() != want {
+		t.Fatalf("got stderr %q, want %q", stderr.String(), want)
 	}
 }

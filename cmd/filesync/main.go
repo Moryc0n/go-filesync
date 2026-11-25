@@ -34,7 +34,11 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	if !validArgs {
-		fmt.Fprintln(stderr, "usage: filesync scan <folder> [--json]")
+		usage := "usage: filesync scan <folder> [--json]"
+		if len(args) >= 1 && args[0] == "diff" {
+			usage = "usage: filesync diff <old.json> <new.json>"
+		}
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 
