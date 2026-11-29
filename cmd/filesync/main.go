@@ -8,6 +8,7 @@ import (
 
 	"filesync/internal/diff"
 	"filesync/internal/scanner"
+	"filesync/internal/syncplan"
 )
 
 type ManifestEntry struct {
@@ -33,13 +34,65 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		validArgs = len(args) == 3
 	}
 
+	if len(args) >= 1 && args[0] == "sync" {
+		validArgs = len(args) == 4 && args[3] == "--preview"
+	}
+
 	if !validArgs {
 		usage := "usage: filesync scan <folder> [--json]"
+
 		if len(args) >= 1 && args[0] == "diff" {
 			usage = "usage: filesync diff <old.json> <new.json>"
 		}
+
+		if len(args) >= 1 && args[0] == "sync" {
+			usage = "usage: filesync sync <target> <source> --preview"
+		}
+
 		fmt.Fprintln(stderr, usage)
 		return 2
+	}
+
+	if args[0] == "sync" {
+		targetEntries, err := scanner.Scan(args[1], scanner.ErrStop)
+		if err != nil {
+			fmt.Fprintf(stderr, "scan target failed: %v\n", err)
+			return 1
+		}
+
+		sourceEntries, err := scanner.Scan(args[2], scanner.ErrStop)
+		if err != nil {
+			fmt.Fprintf(stderr, "scan source failed: %v\n", err)
+			return 1
+		}
+
+		targetDiffEntries := make([]diff.Entry, 0, len(targetEntries))
+		for _, entry := range targetEntries {
+			targetDiffEntries = append(targetDiffEntries, diff.Entry{
+				Path:   entry.Path,
+				Size:   entry.Size,
+				SHA256: entry.SHA256,
+			})
+		}
+
+		sourceDiffEntries := make([]diff.Entry, 0, len(sourceEntries))
+		for _, entry := range sourceEntries {
+			sourceDiffEntries = append(sourceDiffEntries, diff.Entry{
+				Path:   entry.Path,
+				Size:   entry.Size,
+				SHA256: entry.SHA256,
+			})
+		}
+
+		plan := syncplan.Build(targetDiffEntries, sourceDiffEntries)
+		total := len(plan.Add) + len(plan.Update) + len(plan.Remove)
+
+		fmt.Fprintln(stdout, "Sync preview")
+		fmt.Fprintf(stdout, "ADD: %d\n", len(plan.Add))
+		fmt.Fprintf(stdout, "UPDATE: %d\n", len(plan.Update))
+		fmt.Fprintf(stdout, "REMOVE: %d\n", len(plan.Remove))
+		fmt.Fprintf(stdout, "Total changes: %d\n", total)
+		return 0
 	}
 
 	if args[0] == "diff" {

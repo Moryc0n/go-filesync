@@ -220,3 +220,32 @@ func TestRunDiffRejectsInvalidArguments(t *testing.T) {
 		t.Fatalf("got stderr %q, want %q", stderr.String(), want)
 	}
 }
+
+func TestRunSyncPreviewPrintsSummary(t *testing.T) {
+	target := t.TempDir()
+	source := t.TempDir()
+
+	write := func(root, name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(target, "changed.txt", "old")
+	write(target, "remove.txt", "remove")
+	write(source, "changed.txt", "new")
+	write(source, "add.txt", "add")
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"sync", target, source, "--preview"}, &stdout, &stderr)
+
+	if code != 0 {
+		t.Fatalf("run returned code %d, stderr %q", code, stderr.String())
+	}
+
+	want := "Sync preview\nADD: 1\nUPDATE: 1\nREMOVE: 1\nTotal changes: 3\n"
+	if stdout.String() != want {
+		t.Fatalf("got stdout %q, want %q", stdout.String(), want)
+	}
+}
