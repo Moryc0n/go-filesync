@@ -249,3 +249,22 @@ func TestRunSyncPreviewPrintsSummary(t *testing.T) {
 		t.Fatalf("got stdout %q, want %q", stdout.String(), want)
 	}
 }
+
+func TestRunSyncRejectsInvalidArguments(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	code := run([]string{"sync"}, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("got exit code %d, want 2", code)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %q", stdout.String())
+	}
+
+	want := "usage: filesync sync <target> <source> --preview\n"
+	if stderr.String() != want {
+		t.Fatalf("got stderr %q, want %q", stderr.String(), want)
+	}
+}
