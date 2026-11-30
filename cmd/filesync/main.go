@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"filesync/internal/diff"
 	"filesync/internal/scanner"
@@ -35,7 +36,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	if len(args) >= 1 && args[0] == "sync" {
-		validArgs = len(args) == 4 && args[3] == "--preview"
+		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply")
 	}
 
 	if !validArgs {
@@ -46,7 +47,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 
 		if len(args) >= 1 && args[0] == "sync" {
-			usage = "usage: filesync sync <target> <source> --preview"
+			usage = "usage: filesync sync <target> <source> (--preview|--apply)"
 		}
 
 		fmt.Fprintln(stderr, usage)
@@ -87,7 +88,17 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		plan := syncplan.Build(targetDiffEntries, sourceDiffEntries)
 		total := len(plan.Add) + len(plan.Update) + len(plan.Remove)
 
-		fmt.Fprintln(stdout, "Sync preview")
+		if args[3] == "--apply" {
+			if err := applySync(args[1], args[2], plan); err != nil {
+				fmt.Fprintf(stderr, "sync apply failed: %v\n", err)
+				return 1
+			}
+
+			fmt.Fprintln(stdout, "Sync applied")
+		} else {
+			fmt.Fprintln(stdout, "Sync preview")
+		}
+
 		fmt.Fprintf(stdout, "ADD: %d\n", len(plan.Add))
 		fmt.Fprintf(stdout, "UPDATE: %d\n", len(plan.Update))
 		fmt.Fprintf(stdout, "REMOVE: %d\n", len(plan.Remove))
@@ -204,4 +215,41 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	return 0
+}
+
+func applySync(target, source string, plan syncplan.Plan) error {
+	for _, path := range append(plan.Add, plan.Update...) {
+		sourcePath := filepath.Join(source, filepath.FromSlash(path))
+		targetPath := filepath.Join(target, filepath.FromSlash(path))
+
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+			return fmt.Errorf("create directory for %s: %w", path, err)
+		}
+
+		if err := copyFile(sourcePath, targetPath); err != nil {
+			return fmt.Errorf("copy %s: %w", path, err)
+		}
+	}
+
+	return nil
+}
+
+func copyFile(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.Create(target)
+	if err != nil {
+		return err
+	}
+
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+
+	return out.Close()
 }

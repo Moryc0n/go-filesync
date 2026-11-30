@@ -263,7 +263,7 @@ func TestRunSyncRejectsInvalidArguments(t *testing.T) {
 		t.Fatalf("unexpected stdout: %q", stdout.String())
 	}
 
-	want := "usage: filesync sync <target> <source> --preview\n"
+	want := "usage: filesync sync <target> <source> (--preview|--apply)\n"
 	if stderr.String() != want {
 		t.Fatalf("got stderr %q, want %q", stderr.String(), want)
 	}
