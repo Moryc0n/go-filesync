@@ -36,7 +36,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	if len(args) >= 1 && args[0] == "sync" {
-		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply")
+		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply" || args[3] == "--delete")
 	}
 
 	if !validArgs {
@@ -47,7 +47,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 
 		if len(args) >= 1 && args[0] == "sync" {
-			usage = "usage: filesync sync <target> <source> (--preview|--apply)"
+			usage = "usage: filesync sync <target> <source> (--preview|--apply|--delete)"
 		}
 
 		fmt.Fprintln(stderr, usage)
@@ -88,10 +88,16 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		plan := syncplan.Build(targetDiffEntries, sourceDiffEntries)
 		total := len(plan.Add) + len(plan.Update) + len(plan.Remove)
 
-		if args[3] == "--apply" {
+		if args[3] == "--apply" || args[3] == "--delete" {
 			if err := applySync(args[1], args[2], plan); err != nil {
 				fmt.Fprintf(stderr, "sync apply failed: %v\n", err)
 				return 1
+			}
+			if args[3] == "--delete" {
+				if err := deleteSync(args[1], plan); err != nil {
+					fmt.Fprintf(stderr, "sync delete failed: %v\n", err)
+					return 1
+				}
 			}
 
 			fmt.Fprintln(stdout, "Sync applied")
@@ -228,6 +234,17 @@ func applySync(target, source string, plan syncplan.Plan) error {
 
 		if err := copyFile(sourcePath, targetPath); err != nil {
 			return fmt.Errorf("copy %s: %w", path, err)
+		}
+	}
+
+	return nil
+}
+
+func deleteSync(target string, plan syncplan.Plan) error {
+	for _, path := range plan.Remove {
+		targetPath := filepath.Join(target, filepath.FromSlash(path))
+		if err := os.Remove(targetPath); err != nil {
+			return fmt.Errorf("remove %s: %w", path, err)
 		}
 	}
 
