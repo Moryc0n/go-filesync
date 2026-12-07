@@ -10,6 +10,7 @@ import (
 	"filesync/internal/diff"
 	"filesync/internal/scanner"
 	"filesync/internal/syncplan"
+	"filesync/internal/version"
 )
 
 type ManifestEntry struct {
@@ -26,6 +27,10 @@ func main() {
 func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	validArgs := false
 
+	if len(args) == 1 && args[0] == "help" {
+		validArgs = true
+	}
+
 	if len(args) >= 1 && args[0] == "scan" {
 		validArgs = len(args) == 2 ||
 			(len(args) == 3 && args[2] == "--json")
@@ -39,6 +44,13 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply" || args[3] == "--delete")
 	}
 
+	if len(args) >= 2 && args[0] == "version" {
+		validArgs = (args[1] == "create" && len(args) == 3) ||
+			(args[1] == "list" && len(args) == 3) ||
+			(args[1] == "show" && len(args) == 4) ||
+			(args[1] == "apply" && len(args) == 5 && args[4] == "--preview")
+	}
+
 	if !validArgs {
 		usage := "usage: filesync scan <folder> [--json]"
 
@@ -50,8 +62,21 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 			usage = "usage: filesync sync <target> <source> (--preview|--apply|--delete)"
 		}
 
+		if len(args) >= 1 && args[0] == "version" {
+			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview)"
+		}
+
 		fmt.Fprintln(stderr, usage)
 		return 2
+	}
+
+	if args[0] == "help" {
+		printHelp(stdout)
+		return 0
+	}
+
+	if args[0] == "version" {
+		return runVersion(args[1:], stdout, stderr)
 	}
 
 	if args[0] == "sync" {
@@ -221,6 +246,91 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	return 0
+}
+
+func printHelp(stdout io.Writer) {
+	fmt.Fprintln(stdout, "filesync commands:")
+	fmt.Fprintln(stdout, "  filesync scan <folder> [--json]")
+	fmt.Fprintln(stdout, "  filesync diff <old.json> <new.json>")
+	fmt.Fprintln(stdout, "  filesync sync <target> <source> (--preview|--apply|--delete)")
+	fmt.Fprintln(stdout, "  filesync version create <folder>")
+	fmt.Fprintln(stdout, "  filesync version list <folder>")
+	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
+	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --preview")
+}
+
+func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
+	root := args[1]
+	if args[0] == "apply" {
+		root = args[2]
+	}
+	repository := version.NewRepository(root)
+
+	switch args[0] {
+	case "create":
+		entries, err := scanner.Scan(root, scanner.ErrStop)
+		if err != nil {
+			fmt.Fprintf(stderr, "scan failed: %v\n", err)
+			return 1
+		}
+		files := make([]version.File, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Error != "" {
+				fmt.Fprintf(stderr, "scan failed for %s: %s\n", entry.Path, entry.Error)
+				return 1
+			}
+			files = append(files, version.File{
+				Path: entry.Path, Size: entry.Size, SHA256: entry.SHA256,
+			})
+		}
+		snapshot, err := version.NewSnapshot(files, "")
+		if err != nil {
+			fmt.Fprintf(stderr, "create snapshot failed: %v\n", err)
+			return 1
+		}
+		if err := repository.Save(snapshot, root); err != nil {
+			fmt.Fprintf(stderr, "save version failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Version: %s\n", snapshot.Version)
+		return 0
+	case "list":
+		snapshots, err := repository.List()
+		if err != nil {
+			fmt.Fprintf(stderr, "list versions failed: %v\n", err)
+			return 1
+		}
+		for _, snapshot := range snapshots {
+			fmt.Fprintf(stdout, "%s\t%d files\n", snapshot.Version, len(snapshot.Files))
+		}
+		return 0
+	case "show":
+		snapshot, err := repository.Load(args[2])
+		if err != nil {
+			fmt.Fprintf(stderr, "load version failed: %v\n", err)
+			return 1
+		}
+		if err := json.NewEncoder(stdout).Encode(snapshot); err != nil {
+			fmt.Fprintf(stderr, "write version failed: %v\n", err)
+			return 1
+		}
+		return 0
+	case "apply":
+		plan, err := repository.PlanApply(args[1], root)
+		if err != nil {
+			fmt.Fprintf(stderr, "plan version apply failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "Version apply preview")
+		fmt.Fprintf(stdout, "ADD: %d\n", len(plan.Add))
+		fmt.Fprintf(stdout, "UPDATE: %d\n", len(plan.Update))
+		fmt.Fprintf(stdout, "REMOVE: %d\n", len(plan.Remove))
+		fmt.Fprintf(stdout, "Total changes: %d\n", len(plan.Add)+len(plan.Update)+len(plan.Remove))
+		return 0
+	default:
+		fmt.Fprintln(stderr, "unknown version command")
+		return 2
+	}
 }
 
 func applySync(target, source string, plan syncplan.Plan) error {
