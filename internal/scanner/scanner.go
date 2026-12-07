@@ -59,7 +59,7 @@ func Scan(root string, mode ScanMode) ([]Entry, error) {
 
 		// папку только обходим, не добавляем в список файлов
 		if dirEntry.IsDir() {
-			if dirEntry.Name() == ".git" {
+			if dirEntry.Name() == ".git" || dirEntry.Name() == ".filesync" {
 				return filepath.SkipDir
 			}
 			return nil
