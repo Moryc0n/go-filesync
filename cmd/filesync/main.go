@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"filesync/internal/diff"
 	"filesync/internal/scanner"
@@ -48,7 +49,8 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		validArgs = (args[1] == "create" && len(args) == 3) ||
 			(args[1] == "list" && len(args) == 3) ||
 			(args[1] == "show" && len(args) == 4) ||
-			(args[1] == "apply" && len(args) == 5 && args[4] == "--preview")
+			(args[1] == "apply" && ((len(args) == 5 && (args[4] == "--preview" || args[4] == "--apply")) ||
+				(len(args) == 6 && args[4] == "--apply" && args[5] == "--delete")))
 	}
 
 	if !validArgs {
@@ -63,7 +65,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 
 		if len(args) >= 1 && args[0] == "version" {
-			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview)"
+			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview|apply <hash> <folder> --apply [--delete])"
 		}
 
 		fmt.Fprintln(stderr, usage)
@@ -257,6 +259,7 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync version list <folder>")
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
 	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --preview")
+	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --apply [--delete]")
 }
 
 func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -316,6 +319,28 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		return 0
 	case "apply":
+		if args[3] == "--apply" {
+			deleteExtra := len(args) == 5 && args[4] == "--delete"
+			result, err := repository.Apply(args[1], root, version.ApplyOptions{Delete: deleteExtra})
+			if err != nil {
+				fmt.Fprintf(stderr, "version apply failed: %v\n", err)
+				if result.RollbackVersion != "" {
+					fmt.Fprintln(stderr, "Target may be partially modified; automatic rollback was not performed.")
+					fmt.Fprintf(stderr, "Rollback version: %s\n", result.RollbackVersion)
+					fmt.Fprintf(stderr, "Restore manually: filesync version apply %s '%s' --apply --delete\n", result.RollbackVersion, strings.ReplaceAll(root, "'", "''"))
+				}
+				return 1
+			}
+			fmt.Fprintln(stdout, "Version applied")
+			fmt.Fprintf(stdout, "Rollback version: %s\n", result.RollbackVersion)
+			removed := 0
+			if deleteExtra {
+				removed = len(result.Plan.Remove)
+			}
+			fmt.Fprintf(stdout, "ADD: %d\nUPDATE: %d\nREMOVE: %d\n", len(result.Plan.Add), len(result.Plan.Update), removed)
+			fmt.Fprintf(stdout, "Total changes: %d\n", len(result.Plan.Add)+len(result.Plan.Update)+removed)
+			return 0
+		}
 		plan, err := repository.PlanApply(args[1], root)
 		if err != nil {
 			fmt.Fprintf(stderr, "plan version apply failed: %v\n", err)
