@@ -59,6 +59,9 @@ func (r Repository) Apply(hash, target string, options ApplyOptions) (ApplyResul
 	if err != nil {
 		return result, err
 	}
+	if err := checkCaseAliases(snapshot.Files, current); err != nil {
+		return result, err
+	}
 	result.Plan = Plan(snapshot, current)
 	if err := r.verifyObjects(snapshot.Files); err != nil {
 		return result, err
@@ -339,4 +342,22 @@ func (r Repository) restoreFile(root string, file File) error {
 		return err
 	}
 	return os.Rename(temp.Name(), destination)
+}
+
+func checkCaseAliases(groups ...[]File) error {
+	seen := map[string]string{}
+	for _, files := range groups {
+		for _, file := range files {
+			parts := strings.Split(file.Path, "/")
+			for i := range parts {
+				path := strings.Join(parts[:i+1], "/")
+				key := strings.ToLower(path)
+				if previous, ok := seen[key]; ok && previous != path {
+					return fmt.Errorf("case-conflicting paths: %s and %s", previous, path)
+				}
+				seen[key] = path
+			}
+		}
+	}
+	return nil
 }
