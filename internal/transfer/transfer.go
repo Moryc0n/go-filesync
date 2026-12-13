@@ -3,6 +3,7 @@ package transfer
 import (
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -71,6 +72,12 @@ func Run(commands []Command, runner Runner) error {
 		}
 	}
 	return nil
+}
+
+func RunHost(commands []Command) error {
+	return Run(commands, func(command Command) error {
+		return exec.Command(command.Name, command.Args...).Run()
+	})
 }
 
 func validName(value string) bool {

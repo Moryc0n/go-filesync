@@ -68,3 +68,10 @@ func TestTransferStopsAfterFirstFailedCommand(t *testing.T) {
 		t.Fatalf("error=%v commands=%#v", err, got)
 	}
 }
+
+func TestRunHostReturnsExternalCommandError(t *testing.T) {
+	err := RunHost([]Command{{Name: "filesync-command-that-does-not-exist", Args: nil}})
+	if err == nil {
+		t.Fatal("RunHost returned nil error")
+	}
+}
