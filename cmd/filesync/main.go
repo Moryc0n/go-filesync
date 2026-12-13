@@ -12,6 +12,7 @@ import (
 	"filesync/internal/peer"
 	"filesync/internal/scanner"
 	"filesync/internal/syncplan"
+	"filesync/internal/transfer"
 	"filesync/internal/version"
 )
 
@@ -27,10 +28,16 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer, stderr io.Writer) int {
-	return runWithPeerChecker(args, stdout, stderr, peer.CheckHost)
+	return runWithDependencies(args, stdout, stderr, peer.CheckHost, transfer.SendHost)
 }
 
 func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error) int {
+	return runWithDependencies(args, stdout, stderr, peerChecker, transfer.SendHost)
+}
+
+type transferSender func(host, root, version string, objects []string) error
+
+func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender) int {
 	validArgs := false
 
 	if len(args) == 1 && args[0] == "help" {
@@ -52,6 +59,10 @@ func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerC
 
 	if len(args) >= 1 && args[0] == "peer" {
 		validArgs = len(args) == 3 && args[1] == "check" && strings.TrimSpace(args[2]) != ""
+	}
+
+	if len(args) >= 1 && args[0] == "transfer" {
+		validArgs = len(args) == 4 && strings.TrimSpace(args[1]) != "" && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != ""
 	}
 
 	if len(args) >= 2 && args[0] == "version" {
@@ -77,6 +88,10 @@ func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerC
 			usage = "usage: filesync peer check <host>"
 		}
 
+		if len(args) >= 1 && args[0] == "transfer" {
+			usage = "usage: filesync transfer <host> <folder> <version>"
+		}
+
 		if len(args) >= 1 && args[0] == "version" {
 			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview|apply <hash> <folder> --apply [--delete])"
 		}
@@ -100,6 +115,32 @@ func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerC
 			return 1
 		}
 		fmt.Fprintf(stdout, "Peer reachable: %s\n", strings.TrimSpace(args[2]))
+		return 0
+	}
+
+	if args[0] == "transfer" {
+		host, root, versionHash := args[1], args[2], args[3]
+		snapshot, err := version.NewRepository(root).Load(versionHash)
+		if err != nil {
+			fmt.Fprintf(stderr, "load version failed: %v\n", err)
+			return 1
+		}
+
+		objects := make([]string, 0, len(snapshot.Files))
+		seen := make(map[string]struct{})
+		for _, file := range snapshot.Files {
+			if _, ok := seen[file.SHA256]; ok {
+				continue
+			}
+			seen[file.SHA256] = struct{}{}
+			objects = append(objects, file.SHA256)
+		}
+
+		if err := transferSender(host, root, versionHash, objects); err != nil {
+			fmt.Fprintf(stderr, "transfer failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Version transferred: %s\n", versionHash)
 		return 0
 	}
 
@@ -278,6 +319,7 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync diff <old.json> <new.json>")
 	fmt.Fprintln(stdout, "  filesync sync <target> <source> (--preview|--apply|--delete)")
 	fmt.Fprintln(stdout, "  filesync peer check <host>")
+	fmt.Fprintln(stdout, "  filesync transfer <host> <folder> <version>")
 	fmt.Fprintln(stdout, "  filesync version create <folder>")
 	fmt.Fprintln(stdout, "  filesync version list <folder>")
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
