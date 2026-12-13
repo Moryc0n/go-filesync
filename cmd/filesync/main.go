@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"filesync/internal/diff"
+	"filesync/internal/peer"
 	"filesync/internal/scanner"
 	"filesync/internal/syncplan"
 	"filesync/internal/version"
@@ -26,6 +27,10 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer, stderr io.Writer) int {
+	return runWithPeerChecker(args, stdout, stderr, peer.CheckHost)
+}
+
+func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error) int {
 	validArgs := false
 
 	if len(args) == 1 && args[0] == "help" {
@@ -43,6 +48,10 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 
 	if len(args) >= 1 && args[0] == "sync" {
 		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply" || args[3] == "--delete")
+	}
+
+	if len(args) >= 1 && args[0] == "peer" {
+		validArgs = len(args) == 3 && args[1] == "check" && strings.TrimSpace(args[2]) != ""
 	}
 
 	if len(args) >= 2 && args[0] == "version" {
@@ -64,6 +73,10 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 			usage = "usage: filesync sync <target> <source> (--preview|--apply|--delete)"
 		}
 
+		if len(args) >= 1 && args[0] == "peer" {
+			usage = "usage: filesync peer check <host>"
+		}
+
 		if len(args) >= 1 && args[0] == "version" {
 			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview|apply <hash> <folder> --apply [--delete])"
 		}
@@ -79,6 +92,15 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 
 	if args[0] == "version" {
 		return runVersion(args[1:], stdout, stderr)
+	}
+
+	if args[0] == "peer" {
+		if err := peerChecker(args[2]); err != nil {
+			fmt.Fprintf(stderr, "peer check failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Peer reachable: %s\n", strings.TrimSpace(args[2]))
+		return 0
 	}
 
 	if args[0] == "sync" {
@@ -255,6 +277,7 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync scan <folder> [--json]")
 	fmt.Fprintln(stdout, "  filesync diff <old.json> <new.json>")
 	fmt.Fprintln(stdout, "  filesync sync <target> <source> (--preview|--apply|--delete)")
+	fmt.Fprintln(stdout, "  filesync peer check <host>")
 	fmt.Fprintln(stdout, "  filesync version create <folder>")
 	fmt.Fprintln(stdout, "  filesync version list <folder>")
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
