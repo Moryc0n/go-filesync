@@ -1,0 +1,13 @@
+# Private assistant documents; do not commit
+docx/
+
+# Local demos and generated binary
+demo/
+filesync.exe
+
+# Local manifest scratch files
+new.json
+old.json
+
+# Repository-local version store
+.filesync/
