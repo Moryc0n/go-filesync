@@ -75,3 +75,34 @@ func TestRunHostReturnsExternalCommandError(t *testing.T) {
 		t.Fatal("RunHost returned nil error")
 	}
 }
+
+func TestMissingObjectsUsesRemoteProbeAndKeepsOnlyMissing(t *testing.T) {
+	var got []Command
+	runner := func(command Command) (string, error) {
+		got = append(got, command)
+		if command.Args[len(command.Args)-1] == "hash-a" {
+			return "present\r\n", nil
+		}
+		return "missing\r\n", nil
+	}
+
+	missing, err := MissingObjects("laptop-b", []string{"hash-a", "hash-b"}, runner)
+	if err != nil {
+		t.Fatalf("MissingObjects returned error: %v", err)
+	}
+	if !reflect.DeepEqual(missing, []string{"hash-b"}) {
+		t.Fatalf("missing = %#v, want [hash-b]", missing)
+	}
+	if len(got) != 2 || got[0].Name != "ssh" || got[1].Name != "ssh" {
+		t.Fatalf("probe commands = %#v", got)
+	}
+}
+
+func TestMissingObjectsRejectsUnexpectedProbeOutput(t *testing.T) {
+	_, err := MissingObjects("laptop-b", []string{"hash-a"}, func(Command) (string, error) {
+		return "unknown\n", nil
+	})
+	if err == nil {
+		t.Fatal("MissingObjects returned nil error")
+	}
+}
