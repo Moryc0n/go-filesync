@@ -112,6 +112,28 @@ func RunOutputHost(command Command) (string, error) {
 	return string(output), err
 }
 
+func Send(host, root, version string, objects []string, outputRunner OutputRunner, runner Runner) ([]string, error) {
+	missing, err := MissingObjects(host, objects, outputRunner)
+	if err != nil {
+		return nil, err
+	}
+	commands, err := Commands(host, root, version, missing)
+	if err != nil {
+		return nil, err
+	}
+	if err := Run(commands, runner); err != nil {
+		return missing, err
+	}
+	return missing, nil
+}
+
+func SendHost(host, root, version string, objects []string) error {
+	_, err := Send(host, root, version, objects, RunOutputHost, func(command Command) error {
+		return RunHost([]Command{command})
+	})
+	return err
+}
+
 func objectProbeCommand(host, object string) Command {
 	return Command{
 		Name: "ssh",

@@ -106,3 +106,36 @@ func TestMissingObjectsRejectsUnexpectedProbeOutput(t *testing.T) {
 		t.Fatal("MissingObjects returned nil error")
 	}
 }
+
+func TestSendTransfersOnlyMissingObjects(t *testing.T) {
+	var transferred []Command
+	missing, err := Send(
+		"laptop-b",
+		`C:\work\go-filesync`,
+		"abc123",
+		[]string{"hash-a", "hash-b"},
+		func(command Command) (string, error) {
+			if command.Args[len(command.Args)-1] == "hash-a" {
+				return "present", nil
+			}
+			return "missing", nil
+		},
+		func(command Command) error {
+			transferred = append(transferred, command)
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("Send returned error: %v", err)
+	}
+	if !reflect.DeepEqual(missing, []string{"hash-b"}) {
+		t.Fatalf("missing = %#v, want [hash-b]", missing)
+	}
+	for _, command := range transferred {
+		for _, arg := range command.Args {
+			if arg == "hash-a" {
+				t.Fatalf("present object was transferred: %#v", command)
+			}
+		}
+	}
+}
