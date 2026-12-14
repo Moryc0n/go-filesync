@@ -36,8 +36,13 @@ func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerC
 }
 
 type transferSender func(host, root, version string, objects []string) error
+type peerSyncSender func(host, source, target, version string, objects []string, mode transfer.SyncMode) ([]string, error)
 
 func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender) int {
+	return runWithAllDependencies(args, stdout, stderr, peerChecker, transferSender, transfer.SyncHost)
+}
+
+func runWithAllDependencies(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender, peerSyncSender peerSyncSender) int {
 	validArgs := false
 
 	if len(args) == 1 && args[0] == "help" {
@@ -54,7 +59,11 @@ func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peer
 	}
 
 	if len(args) >= 1 && args[0] == "sync" {
-		validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply" || args[3] == "--delete")
+		if len(args) >= 2 && args[1] == "peer" {
+			validArgs = len(args) == 7 && (args[6] == "--preview" || args[6] == "--apply") && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "" && strings.TrimSpace(args[5]) != ""
+		} else {
+			validArgs = len(args) == 4 && (args[3] == "--preview" || args[3] == "--apply" || args[3] == "--delete")
+		}
 	}
 
 	if len(args) >= 1 && args[0] == "peer" {
@@ -82,6 +91,9 @@ func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peer
 
 		if len(args) >= 1 && args[0] == "sync" {
 			usage = "usage: filesync sync <target> <source> (--preview|--apply|--delete)"
+			if len(args) >= 2 && args[1] == "peer" {
+				usage = "usage: filesync sync peer <host> <source> <target> <version> (--preview|--apply)"
+			}
 		}
 
 		if len(args) >= 1 && args[0] == "peer" {
@@ -141,6 +153,24 @@ func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peer
 			return 1
 		}
 		fmt.Fprintf(stdout, "Version transferred: %s\n", versionHash)
+		return 0
+	}
+
+	if args[0] == "sync" && args[1] == "peer" {
+		host, source, target, versionHash := args[2], args[3], args[4], args[5]
+		snapshot, err := version.NewRepository(source).Load(versionHash)
+		if err != nil {
+			fmt.Fprintf(stderr, "load version failed: %v\n", err)
+			return 1
+		}
+		objects := snapshotObjects(snapshot)
+		missing, err := peerSyncSender(host, source, target, versionHash, objects, transfer.SyncMode(args[6]))
+		if err != nil {
+			fmt.Fprintf(stderr, "peer sync failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Peer sync %s: %s\n", args[6], versionHash)
+		fmt.Fprintf(stdout, "Missing objects: %d\n", len(missing))
 		return 0
 	}
 
@@ -318,6 +348,7 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync scan <folder> [--json]")
 	fmt.Fprintln(stdout, "  filesync diff <old.json> <new.json>")
 	fmt.Fprintln(stdout, "  filesync sync <target> <source> (--preview|--apply|--delete)")
+	fmt.Fprintln(stdout, "  filesync sync peer <host> <source> <target> <version> (--preview|--apply)")
 	fmt.Fprintln(stdout, "  filesync peer check <host>")
 	fmt.Fprintln(stdout, "  filesync transfer <host> <folder> <version>")
 	fmt.Fprintln(stdout, "  filesync version create <folder>")
@@ -325,6 +356,19 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
 	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --preview")
 	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --apply [--delete]")
+}
+
+func snapshotObjects(snapshot version.Snapshot) []string {
+	objects := make([]string, 0, len(snapshot.Files))
+	seen := make(map[string]struct{})
+	for _, file := range snapshot.Files {
+		if _, ok := seen[file.SHA256]; ok {
+			continue
+		}
+		seen[file.SHA256] = struct{}{}
+		objects = append(objects, file.SHA256)
+	}
+	return objects
 }
 
 func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {

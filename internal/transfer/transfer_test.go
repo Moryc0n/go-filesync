@@ -139,3 +139,56 @@ func TestSendTransfersOnlyMissingObjects(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncPreviewProbesButDoesNotTransferOrApply(t *testing.T) {
+	var transferred []Command
+	missing, err := Sync(
+		"laptop-b",
+		`C:\work\go-filesync`,
+		`C:\target`,
+		"abc123",
+		[]string{"hash-a"},
+		SyncPreview,
+		func(Command) (string, error) { return "missing", nil },
+		func(command Command) error {
+			transferred = append(transferred, command)
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("Sync returned error: %v", err)
+	}
+	if !reflect.DeepEqual(missing, []string{"hash-a"}) {
+		t.Fatalf("missing = %#v, want [hash-a]", missing)
+	}
+	if len(transferred) != 0 {
+		t.Fatalf("preview transferred commands = %#v", transferred)
+	}
+}
+
+func TestSyncApplyTransfersObjectsThenRunsRemoteApply(t *testing.T) {
+	var transferred []Command
+	_, err := Sync(
+		"laptop-b",
+		`C:\work\go-filesync`,
+		`C:\target`,
+		"abc123",
+		[]string{"hash-a"},
+		SyncApply,
+		func(Command) (string, error) { return "missing", nil },
+		func(command Command) error {
+			transferred = append(transferred, command)
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("Sync returned error: %v", err)
+	}
+	if len(transferred) != 4 {
+		t.Fatalf("transferred commands = %#v, want directory, manifest, object, apply", transferred)
+	}
+	last := transferred[len(transferred)-1]
+	if last.Name != "ssh" || last.Args[len(last.Args)-1] != "filesync.exe version apply abc123 'C:\\target' --apply" {
+		t.Fatalf("apply command = %#v", last)
+	}
+}

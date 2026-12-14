@@ -16,6 +16,13 @@ type Command struct {
 type Runner func(Command) error
 type OutputRunner func(Command) (string, error)
 
+type SyncMode string
+
+const (
+	SyncPreview SyncMode = "--preview"
+	SyncApply   SyncMode = "--apply"
+)
+
 func Commands(host, root, version string, objects []string) ([]Command, error) {
 	host = strings.TrimSpace(host)
 	root = strings.TrimSpace(root)
@@ -134,6 +141,69 @@ func SendHost(host, root, version string, objects []string) error {
 	return err
 }
 
+func Sync(host, root, target, version string, objects []string, mode SyncMode, outputRunner OutputRunner, runner Runner) ([]string, error) {
+	if mode != SyncPreview && mode != SyncApply {
+		return nil, fmt.Errorf("invalid sync mode %q", mode)
+	}
+	if _, err := Commands(host, root, version, objects); err != nil {
+		return nil, err
+	}
+	applyCommand, err := ApplyCommand(host, target, version, mode)
+	if err != nil {
+		return nil, err
+	}
+	missing, err := MissingObjects(host, objects, outputRunner)
+	if err != nil {
+		return nil, err
+	}
+	if mode == SyncPreview {
+		return missing, nil
+	}
+	commands, err := Commands(host, root, version, missing)
+	if err != nil {
+		return nil, err
+	}
+	commands = append(commands, applyCommand)
+	if err := Run(commands, runner); err != nil {
+		return missing, err
+	}
+	return missing, nil
+}
+
+func SyncHost(host, root, target, version string, objects []string, mode SyncMode) ([]string, error) {
+	return Sync(host, root, target, version, objects, mode, RunOutputHost, func(command Command) error {
+		return RunHost([]Command{command})
+	})
+}
+
+func ApplyCommand(host, target, version string, mode SyncMode) (Command, error) {
+	host = strings.TrimSpace(host)
+	target = strings.TrimSpace(target)
+	version = strings.TrimSpace(version)
+	if host == "" {
+		return Command{}, errors.New("peer host is required")
+	}
+	if target == "" {
+		return Command{}, errors.New("peer target is required")
+	}
+	if !validName(version) {
+		return Command{}, errors.New("invalid version")
+	}
+	if mode != SyncPreview && mode != SyncApply {
+		return Command{}, fmt.Errorf("invalid sync mode %q", mode)
+	}
+	remote := fmt.Sprintf("filesync.exe version apply %s %s %s", version, quotePowerShell(target), mode)
+	return Command{
+		Name: "ssh",
+		Args: []string{
+			"-o", "BatchMode=yes",
+			"-o", "ConnectTimeout=5",
+			host,
+			"powershell", "-NoProfile", "-Command", remote,
+		},
+	}, nil
+}
+
 func objectProbeCommand(host, object string) Command {
 	return Command{
 		Name: "ssh",
@@ -150,4 +220,8 @@ func objectProbeCommand(host, object string) Command {
 
 func validName(value string) bool {
 	return value != "" && filepath.Base(value) == value && !strings.ContainsAny(value, `/\\`)
+}
+
+func quotePowerShell(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
