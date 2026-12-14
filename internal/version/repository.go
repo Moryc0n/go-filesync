@@ -1,6 +1,8 @@
 package version
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -138,6 +140,57 @@ func (r Repository) Load(hash string) (Snapshot, error) {
 	return Unmarshal(data)
 }
 
+func (r Repository) ReadObject(hash string) ([]byte, error) {
+	if !validObjectHash(hash) {
+		return nil, errors.New("invalid object hash")
+	}
+	return os.ReadFile(filepath.Join(r.filesyncRoot(), "objects", hash))
+}
+
+func (r Repository) Import(snapshot Snapshot, objects map[string][]byte) error {
+	if snapshot.Version == "" {
+		return errors.New("snapshot has no version")
+	}
+	expected, err := NewSnapshot(snapshot.Files, snapshot.Parent)
+	if err != nil {
+		return err
+	}
+	if expected.Version != snapshot.Version {
+		return errors.New("snapshot version does not match contents")
+	}
+	objectsDir := filepath.Join(r.filesyncRoot(), "objects")
+	versionsDir := filepath.Join(r.filesyncRoot(), "versions")
+	if err := os.MkdirAll(objectsDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(versionsDir, 0o755); err != nil {
+		return err
+	}
+	for _, file := range snapshot.Files {
+		if err := validateRelativePath(file.Path); err != nil {
+			return err
+		}
+		data, ok := objects[file.SHA256]
+		if !ok {
+			return fmt.Errorf("missing object %s", file.SHA256)
+		}
+		sum := sha256.Sum256(data)
+		if hex.EncodeToString(sum[:]) != file.SHA256 {
+			return fmt.Errorf("object %s has invalid content hash", file.SHA256)
+		}
+		if int64(len(data)) != file.Size {
+			return fmt.Errorf("object %s has invalid size", file.SHA256)
+		}
+		if err := os.WriteFile(filepath.Join(objectsDir, file.SHA256), data, 0o644); err != nil {
+			return err
+		}
+	}
+	data, err := Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(versionsDir, snapshot.Version+".json"), data, 0o644)
+}
 func (r Repository) List() ([]Snapshot, error) {
 	entries, err := os.ReadDir(filepath.Join(r.filesyncRoot(), "versions"))
 	if err != nil {
