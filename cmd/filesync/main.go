@@ -37,12 +37,25 @@ func runWithPeerChecker(args []string, stdout io.Writer, stderr io.Writer, peerC
 
 type transferSender func(host, root, version string, objects []string) error
 type peerSyncSender func(host, source, target, version string, objects []string, mode transfer.SyncMode) ([]string, error)
+type versionFetcher func(host, repository, version, localRoot string) error
 
 func runWithDependencies(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender) int {
 	return runWithAllDependencies(args, stdout, stderr, peerChecker, transferSender, transfer.SyncHost)
 }
 
 func runWithAllDependencies(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender, peerSyncSender peerSyncSender) int {
+	return runWithAllDependenciesAndFetch(args, stdout, stderr, peerChecker, transferSender, peerSyncSender, fetchVersionHost)
+}
+
+func runWithVersionFetchDependencies(args []string, stdout io.Writer, stderr io.Writer, fetcher versionFetcher) int {
+	return runWithAllDependenciesAndFetch(args, stdout, stderr, peer.CheckHost, transfer.SendHost, transfer.SyncHost, fetcher)
+}
+
+func fetchVersionHost(host, repository, version, localRoot string) error {
+	return fmt.Errorf("version fetch transport is not available for %s:%s", host, repository)
+}
+
+func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender, peerSyncSender peerSyncSender, fetcher versionFetcher) int {
 	validArgs := false
 
 	if len(args) == 1 && args[0] == "help" {
@@ -78,6 +91,7 @@ func runWithAllDependencies(args []string, stdout io.Writer, stderr io.Writer, p
 		validArgs = (args[1] == "create" && len(args) == 3) ||
 			(args[1] == "list" && len(args) == 3) ||
 			(args[1] == "show" && len(args) == 4) ||
+			(args[1] == "fetch" && len(args) == 5 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "") ||
 			(args[1] == "apply" && ((len(args) == 5 && (args[4] == "--preview" || args[4] == "--apply")) ||
 				(len(args) == 6 && args[4] == "--apply" && args[5] == "--delete")))
 	}
@@ -105,7 +119,10 @@ func runWithAllDependencies(args []string, stdout io.Writer, stderr io.Writer, p
 		}
 
 		if len(args) >= 1 && args[0] == "version" {
-			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|apply <hash> <folder> --preview|apply <hash> <folder> --apply [--delete])"
+			usage = "usage: filesync version (create <folder>|list <folder>|show <folder> <hash>|fetch <host> <repository> <version>|apply <hash> <folder> --preview|apply <hash> <folder> --apply [--delete])"
+			if len(args) >= 2 && args[1] == "fetch" {
+				usage = "usage: filesync version fetch <host> <repository> <version>"
+			}
 		}
 
 		fmt.Fprintln(stderr, usage)
@@ -118,6 +135,14 @@ func runWithAllDependencies(args []string, stdout io.Writer, stderr io.Writer, p
 	}
 
 	if args[0] == "version" {
+		if args[1] == "fetch" {
+			if err := fetcher(args[2], args[3], args[4], "."); err != nil {
+				fmt.Fprintf(stderr, "version fetch failed: %v\n", err)
+				return 1
+			}
+			fmt.Fprintf(stdout, "Version fetched: %s\n", args[4])
+			return 0
+		}
 		return runVersion(args[1:], stdout, stderr)
 	}
 
@@ -354,6 +379,7 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync version create <folder>")
 	fmt.Fprintln(stdout, "  filesync version list <folder>")
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
+	fmt.Fprintln(stdout, "  filesync version fetch <host> <repository> <version>")
 	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --preview")
 	fmt.Fprintln(stdout, "  filesync version apply <hash> <folder> --apply [--delete]")
 }
