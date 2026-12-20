@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -85,11 +86,18 @@ func (r sshPublicationRemote) ReadObject(principal, versionHash, objectHash stri
 
 func publicationCommand(host, repository, principal, value, operation string) Command {
 	remote := fmt.Sprintf("filesync.exe version publication-%s %s %s %s", operation, quotePowerShell(repository), quotePowerShell(principal), quotePowerShell(value))
-	return Command{Name: "ssh", Args: []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "powershell", "-NoProfile", "-Command", remote}}
+	return Command{Name: "ssh", Args: []string{"-n", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "powershell", "-NoProfile", "-Command", remote}}
 }
 
 func RunBytesHost(command Command) ([]byte, error) {
-	return exec.Command(command.Name, command.Args...).Output()
+	cmd := exec.Command(command.Name, command.Args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil && stderr.Len() > 0 {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return output, err
 }
 
 func validFetchObject(file version.File, data []byte) bool {
