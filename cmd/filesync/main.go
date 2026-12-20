@@ -10,6 +10,7 @@ import (
 
 	"filesync/internal/diff"
 	"filesync/internal/peer"
+	"filesync/internal/publication"
 	"filesync/internal/scanner"
 	"filesync/internal/syncplan"
 	"filesync/internal/transfer"
@@ -52,7 +53,7 @@ func runWithVersionFetchDependencies(args []string, stdout io.Writer, stderr io.
 }
 
 func fetchVersionHost(host, repository, version, localRoot string) error {
-	return fmt.Errorf("version fetch transport is not available for %s:%s", host, repository)
+	return transfer.FetchHost(host, repository, version, localRoot)
 }
 
 func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.Writer, peerChecker func(string) error, transferSender transferSender, peerSyncSender peerSyncSender, fetcher versionFetcher) int {
@@ -92,6 +93,7 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 			(args[1] == "list" && len(args) == 3) ||
 			(args[1] == "show" && len(args) == 4) ||
 			(args[1] == "fetch" && len(args) == 5 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "") ||
+			((args[1] == "publication-load" || args[1] == "publication-read") && len(args) == 5 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "") ||
 			(args[1] == "apply" && ((len(args) == 5 && (args[4] == "--preview" || args[4] == "--apply")) ||
 				(len(args) == 6 && args[4] == "--apply" && args[5] == "--delete")))
 	}
@@ -135,6 +137,9 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 	}
 
 	if args[0] == "version" {
+		if args[1] == "publication-load" || args[1] == "publication-read" {
+			return runPublication(args[1:], stdout, stderr)
+		}
 		if args[1] == "fetch" {
 			if err := fetcher(args[2], args[3], args[4], "."); err != nil {
 				fmt.Fprintf(stderr, "version fetch failed: %v\n", err)
@@ -365,6 +370,48 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 		return 1
 	}
 
+	return 0
+}
+
+func runPublication(args []string, stdout io.Writer, stderr io.Writer) int {
+	root, principal, value := args[1], args[2], args[3]
+	policyData, err := os.ReadFile(filepath.Join(root, ".filesync", "policy.json"))
+	if err != nil {
+		fmt.Fprintf(stderr, "read publication policy failed: %v\n", err)
+		return 1
+	}
+	var policy publication.Policy
+	if err := json.Unmarshal(policyData, &policy); err != nil {
+		fmt.Fprintf(stderr, "parse publication policy failed: %v\n", err)
+		return 1
+	}
+	service := publication.NewService(version.NewRepository(root), policy)
+	if args[0] == "publication-load" {
+		snapshot, err := service.Load(principal, value)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := json.NewEncoder(stdout).Encode(snapshot); err != nil {
+			fmt.Fprintf(stderr, "write publication manifest failed: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	versionHash, objectHash, ok := strings.Cut(value, ":")
+	if !ok || versionHash == "" || objectHash == "" {
+		fmt.Fprintln(stderr, "invalid publication object request")
+		return 1
+	}
+	data, err := service.ReadObject(principal, versionHash, objectHash)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if _, err := stdout.Write(data); err != nil {
+		fmt.Fprintf(stderr, "write publication object failed: %v\n", err)
+		return 1
+	}
 	return 0
 }
 
