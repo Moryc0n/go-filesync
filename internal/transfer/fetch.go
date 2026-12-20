@@ -1,11 +1,11 @@
 package transfer
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -91,13 +91,42 @@ func publicationCommand(host, repository, principal, value, operation string) Co
 
 func RunBytesHost(command Command) ([]byte, error) {
 	cmd := exec.Command(command.Name, command.Args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil && stderr.Len() > 0 {
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	stdout, err := os.CreateTemp("", "filesync-stdout-*")
+	if err != nil {
+		return nil, err
 	}
-	return output, err
+	stdoutPath := stdout.Name()
+	defer os.Remove(stdoutPath)
+	stderr, err := os.CreateTemp("", "filesync-stderr-*")
+	if err != nil {
+		_ = stdout.Close()
+		return nil, err
+	}
+	stderrPath := stderr.Name()
+	defer os.Remove(stderrPath)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	runErr := cmd.Run()
+	stdoutCloseErr := stdout.Close()
+	stderrCloseErr := stderr.Close()
+	output, readErr := os.ReadFile(stdoutPath)
+	if runErr != nil {
+		diagnostic, readErr := os.ReadFile(stderrPath)
+		if readErr == nil && len(diagnostic) > 0 {
+			return nil, fmt.Errorf("%w: %s", runErr, strings.TrimSpace(string(diagnostic)))
+		}
+		return nil, runErr
+	}
+	if stdoutCloseErr != nil {
+		return nil, stdoutCloseErr
+	}
+	if stderrCloseErr != nil {
+		return nil, stderrCloseErr
+	}
+	if readErr != nil {
+		return nil, readErr
+	}
+	return output, nil
 }
 
 func validFetchObject(file version.File, data []byte) bool {

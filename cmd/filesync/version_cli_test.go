@@ -19,6 +19,9 @@ func TestRunHelpPrintsShortCommandList(t *testing.T) {
 		!strings.Contains(stdout.String(), "filesync version apply") {
 		t.Fatalf("help does not contain version commands: %q", stdout.String())
 	}
+	if strings.Contains(stdout.String(), "filesync transfer ") {
+		t.Fatalf("help exposes obsolete transfer command: %q", stdout.String())
+	}
 	if stderr.Len() != 0 {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}

@@ -422,7 +422,6 @@ func printHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  filesync sync <target> <source> (--preview|--apply|--delete)")
 	fmt.Fprintln(stdout, "  filesync sync peer <host> <source> <target> <version> (--preview|--apply)")
 	fmt.Fprintln(stdout, "  filesync peer check <host>")
-	fmt.Fprintln(stdout, "  filesync transfer <host> <folder> <version>")
 	fmt.Fprintln(stdout, "  filesync version create <folder>")
 	fmt.Fprintln(stdout, "  filesync version list <folder>")
 	fmt.Fprintln(stdout, "  filesync version show <folder> <hash>")
