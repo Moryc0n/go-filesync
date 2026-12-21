@@ -55,7 +55,7 @@ func FetchHost(host, repository, versionHash, localRoot string) error {
 		return errors.New("invalid version")
 	}
 	remote := sshPublicationRemote{host: host, repository: repository, run: RunBytesHost}
-	return Fetch(host, remote, version.NewRepository(localRoot), versionHash)
+	return Fetch("", remote, version.NewRepository(localRoot), versionHash)
 }
 
 type sshPublicationRemote struct {
@@ -64,8 +64,8 @@ type sshPublicationRemote struct {
 	run        BytesRunner
 }
 
-func (r sshPublicationRemote) Load(principal, hash string) (version.Snapshot, error) {
-	data, err := r.run(publicationCommand(r.host, r.repository, principal, hash, "load"))
+func (r sshPublicationRemote) Load(_ string, hash string) (version.Snapshot, error) {
+	data, err := r.run(publicationCommand(r.host, r.repository, hash, "load"))
 	if err != nil {
 		return version.Snapshot{}, fmt.Errorf("load publication manifest: %w", err)
 	}
@@ -76,16 +76,16 @@ func (r sshPublicationRemote) Load(principal, hash string) (version.Snapshot, er
 	return snapshot, nil
 }
 
-func (r sshPublicationRemote) ReadObject(principal, versionHash, objectHash string) ([]byte, error) {
-	data, err := r.run(publicationCommand(r.host, r.repository, principal, versionHash+":"+objectHash, "read"))
+func (r sshPublicationRemote) ReadObject(_ string, versionHash, objectHash string) ([]byte, error) {
+	data, err := r.run(publicationCommand(r.host, r.repository, versionHash+":"+objectHash, "read"))
 	if err != nil {
 		return nil, fmt.Errorf("read publication object %s: %w", objectHash, err)
 	}
 	return data, nil
 }
 
-func publicationCommand(host, repository, principal, value, operation string) Command {
-	remote := fmt.Sprintf("filesync.exe version publication-%s %s %s %s", operation, quotePowerShell(repository), quotePowerShell(principal), quotePowerShell(value))
+func publicationCommand(host, repository, value, operation string) Command {
+	remote := fmt.Sprintf("filesync.exe version publication-%s %s %s", operation, quotePowerShell(repository), quotePowerShell(value))
 	return Command{Name: "ssh", Args: []string{"-n", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "powershell", "-NoProfile", "-Command", remote}}
 }
 

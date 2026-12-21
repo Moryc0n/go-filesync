@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -93,7 +94,7 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 			(args[1] == "list" && len(args) == 3) ||
 			(args[1] == "show" && len(args) == 4) ||
 			(args[1] == "fetch" && len(args) == 5 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "") ||
-			((args[1] == "publication-load" || args[1] == "publication-read") && len(args) == 5 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "" && strings.TrimSpace(args[4]) != "") ||
+			((args[1] == "publication-load" || args[1] == "publication-read") && len(args) == 4 && strings.TrimSpace(args[2]) != "" && strings.TrimSpace(args[3]) != "") ||
 			(args[1] == "apply" && ((len(args) == 5 && (args[4] == "--preview" || args[4] == "--apply")) ||
 				(len(args) == 6 && args[4] == "--apply" && args[5] == "--delete")))
 	}
@@ -376,7 +377,13 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 }
 
 func runPublication(args []string, stdout io.Writer, stderr io.Writer) int {
-	root, principal, value := args[1], args[2], args[3]
+	root, value := args[1], args[2]
+	account, err := user.Current()
+	if err != nil || account.Username == "" {
+		fmt.Fprintf(stderr, "identify publication account failed: %v\n", err)
+		return 1
+	}
+	principal := account.Username
 	policyData, err := os.ReadFile(filepath.Join(root, ".filesync", "policy.json"))
 	if err != nil {
 		fmt.Fprintf(stderr, "read publication policy failed: %v\n", err)

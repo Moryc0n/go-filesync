@@ -1,9 +1,11 @@
 package transfer
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filesync/internal/scanner"
@@ -101,4 +103,32 @@ func saveFetchSnapshot(t *testing.T, root string) version.Snapshot {
 		t.Fatal(err)
 	}
 	return snapshot
+}
+
+func TestSSHPublicationDoesNotSendClientSelectedPrincipal(t *testing.T) {
+	snapshot, err := version.NewSnapshot(nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var command Command
+	remote := sshPublicationRemote{host: "alice@example", repository: "repo", run: func(got Command) ([]byte, error) {
+		command = got
+		return manifest, nil
+	}}
+	if _, err := remote.Load("forged-principal", snapshot.Version); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(command.Args, " "), "forged-principal") {
+		t.Fatalf("remote command contains client principal: %#v", command.Args)
+	}
+	if _, err := remote.ReadObject("forged-principal", snapshot.Version, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(command.Args, " "), "forged-principal") {
+		t.Fatalf("object command contains client principal: %#v", command.Args)
+	}
 }

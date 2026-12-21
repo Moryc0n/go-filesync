@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/user"
 	"path/filepath"
 	"testing"
 
@@ -13,6 +14,10 @@ import (
 
 func TestPublicationCommandsServeOnlyAuthorizedManifestAndObject(t *testing.T) {
 	root := t.TempDir()
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("source"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -28,14 +33,17 @@ func TestPublicationCommandsServeOnlyAuthorizedManifestAndObject(t *testing.T) {
 	if err := version.NewRepository(root).Save(snapshot, root); err != nil {
 		t.Fatal(err)
 	}
-	policy := []byte(`{"grants":[{"principal":"alice","versions":["` + snapshot.Version + `"]}]}`)
+	policy, err := json.Marshal(map[string]any{"grants": []any{map[string]any{"principal": account.Username, "versions": []string{snapshot.Version}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, ".filesync", "policy.json"), policy, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	var manifest bytes.Buffer
 	var stderr bytes.Buffer
-	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, "alice", snapshot.Version[:8]}, &manifest, &stderr, nil, nil, nil, nil); code != 0 {
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, snapshot.Version[:8]}, &manifest, &stderr, nil, nil, nil, nil); code != 0 {
 		t.Fatalf("manifest code=%d stderr=%q", code, stderr.String())
 	}
 	var got version.Snapshot
@@ -49,7 +57,7 @@ func TestPublicationCommandsServeOnlyAuthorizedManifestAndObject(t *testing.T) {
 	var object bytes.Buffer
 	stderr.Reset()
 	request := snapshot.Version[:8] + ":" + snapshot.Files[0].SHA256
-	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-read", root, "alice", request}, &object, &stderr, nil, nil, nil, nil); code != 0 {
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-read", root, request}, &object, &stderr, nil, nil, nil, nil); code != 0 {
 		t.Fatalf("object code=%d stderr=%q", code, stderr.String())
 	}
 	if object.String() != "source" {
@@ -70,8 +78,51 @@ func TestPublicationCommandsRejectUnauthorizedManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, "bob", snapshot.Version}, &stdout, &stderr, nil, nil, nil, nil)
+	code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, snapshot.Version}, &stdout, &stderr, nil, nil, nil, nil)
 	if code == 0 || stdout.Len() != 0 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestPublicationCommandsUseAuthenticatedAccountNotClientPrincipal(t *testing.T) {
+	root := t.TempDir()
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := version.NewSnapshot(nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := version.NewRepository(root).Save(snapshot, root); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := json.Marshal(map[string]any{"grants": []any{map[string]any{"principal": account.Username, "versions": []string{snapshot.Version}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".filesync", "policy.json"), policy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, snapshot.Version}, &stdout, &stderr, nil, nil, nil, nil); code != 0 {
+		t.Fatalf("authenticated account denied: code=%d stderr=%q", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, account.Username, snapshot.Version}, &stdout, &stderr, nil, nil, nil, nil); code == 0 || stdout.Len() != 0 {
+		t.Fatalf("client-selected principal accepted: code=%d stdout=%q", code, stdout.String())
+	}
+	otherPolicy, err := json.Marshal(map[string]any{"grants": []any{map[string]any{"principal": "someone-else", "versions": []string{snapshot.Version}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".filesync", "policy.json"), otherPolicy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, snapshot.Version}, &stdout, &stderr, nil, nil, nil, nil); code == 0 || stdout.Len() != 0 {
+		t.Fatalf("another account's grant accepted: code=%d stdout=%q", code, stdout.String())
 	}
 }
