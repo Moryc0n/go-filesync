@@ -35,7 +35,7 @@ func TestPublicationCommandsServeOnlyAuthorizedManifestAndObject(t *testing.T) {
 
 	var manifest bytes.Buffer
 	var stderr bytes.Buffer
-	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, "alice", snapshot.Version}, &manifest, &stderr, nil, nil, nil, nil); code != 0 {
+	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-load", root, "alice", snapshot.Version[:8]}, &manifest, &stderr, nil, nil, nil, nil); code != 0 {
 		t.Fatalf("manifest code=%d stderr=%q", code, stderr.String())
 	}
 	var got version.Snapshot
@@ -48,7 +48,7 @@ func TestPublicationCommandsServeOnlyAuthorizedManifestAndObject(t *testing.T) {
 
 	var object bytes.Buffer
 	stderr.Reset()
-	request := snapshot.Version + ":" + snapshot.Files[0].SHA256
+	request := snapshot.Version[:8] + ":" + snapshot.Files[0].SHA256
 	if code := runWithAllDependenciesAndFetch([]string{"version", "publication-read", root, "alice", request}, &object, &stderr, nil, nil, nil, nil); code != 0 {
 		t.Fatalf("object code=%d stderr=%q", code, stderr.String())
 	}

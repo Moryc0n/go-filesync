@@ -12,6 +12,17 @@ import (
 	"strings"
 )
 
+const ShortHashLength = 8
+
+var ErrAmbiguousVersionHash = errors.New("error: full sha cant be established: 2 or more matches")
+
+func ShortHash(hash string) string {
+	if len(hash) <= ShortHashLength {
+		return hash
+	}
+	return hash[:ShortHashLength]
+}
+
 type Repository struct {
 	root string
 }
@@ -127,12 +138,50 @@ func (r Repository) Save(snapshot Snapshot, sourceRoot string) error {
 	return nil
 }
 
-func (r Repository) Load(hash string) (Snapshot, error) {
-	if filepath.Base(hash) != hash || strings.ContainsAny(hash, "/\\") {
-		return Snapshot{}, errors.New("invalid version hash")
+func (r Repository) ResolveVersionHash(hash string) (string, error) {
+	if hash == "" || filepath.Base(hash) != hash || strings.ContainsAny(hash, "/\\") {
+		return "", errors.New("invalid version hash")
+	}
+	if len(hash) != ShortHashLength {
+		return hash, nil
+	}
+	if hash != strings.ToLower(hash) {
+		return "", errors.New("invalid version hash")
+	}
+	if _, err := hex.DecodeString(hash); err != nil {
+		return "", errors.New("invalid version hash")
 	}
 
-	data, err := os.ReadFile(filepath.Join(r.filesyncRoot(), "versions", hash+".json"))
+	entries, err := os.ReadDir(filepath.Join(r.filesyncRoot(), "versions"))
+	if err != nil {
+		return "", err
+	}
+	var match string
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		full := strings.TrimSuffix(entry.Name(), ".json")
+		if !validObjectHash(full) || !strings.HasPrefix(full, hash) {
+			continue
+		}
+		if match != "" {
+			return "", ErrAmbiguousVersionHash
+		}
+		match = full
+	}
+	if match == "" {
+		return "", fmt.Errorf("version %s: %w", hash, os.ErrNotExist)
+	}
+	return match, nil
+}
+
+func (r Repository) Load(hash string) (Snapshot, error) {
+	full, err := r.ResolveVersionHash(hash)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	data, err := os.ReadFile(filepath.Join(r.filesyncRoot(), "versions", full+".json"))
 	if err != nil {
 		return Snapshot{}, err
 	}

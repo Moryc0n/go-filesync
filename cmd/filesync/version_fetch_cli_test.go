@@ -35,7 +35,7 @@ func TestRunVersionFetchDelegatesToFetcherAndDoesNotApplyFiles(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	var gotHost, gotRepository, gotVersion, gotLocalRoot string
 	code := runWithVersionFetchDependencies(
-		[]string{"version", "fetch", "peer-a", "D:/repo", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		[]string{"version", "fetch", "peer-a", "D:/repo", "abcdef12"},
 		&stdout,
 		&stderr,
 		func(host, repository, version, localRoot string) error {
@@ -47,10 +47,10 @@ func TestRunVersionFetchDelegatesToFetcherAndDoesNotApplyFiles(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("got exit code %d, stderr: %q", code, stderr.String())
 	}
-	if gotHost != "peer-a" || gotRepository != "D:/repo" || gotVersion == "" || gotLocalRoot != "." {
+	if gotHost != "peer-a" || gotRepository != "D:/repo" || gotVersion != "abcdef12" || gotLocalRoot != "." {
 		t.Fatalf("fetcher arguments = %q, %q, %q, %q", gotHost, gotRepository, gotVersion, gotLocalRoot)
 	}
-	if stdout.String() != "Version fetched: "+gotVersion+"\n" {
+	if stdout.String() != "Version fetched: abcdef12\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 	data, err := os.ReadFile(sentinel)

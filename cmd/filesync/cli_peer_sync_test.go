@@ -11,13 +11,14 @@ import (
 )
 
 func TestRunPeerSyncLoadsVersionAndDelegatesPreview(t *testing.T) {
+	const fullHash = "abcdef12aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	root := t.TempDir()
 	versionsDir := filepath.Join(root, ".filesync", "versions")
 	if err := os.MkdirAll(versionsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	versionData := []byte(`{"version":"abc123","files":[{"path":"one.txt","size":1,"sha256":"hash-a"},{"path":"copy.txt","size":1,"sha256":"hash-a"},{"path":"two.txt","size":2,"sha256":"hash-b"}]}`)
-	if err := os.WriteFile(filepath.Join(versionsDir, "abc123.json"), versionData, 0o644); err != nil {
+	versionData := []byte(`{"version":"` + fullHash + `","files":[{"path":"one.txt","size":1,"sha256":"hash-a"},{"path":"copy.txt","size":1,"sha256":"hash-a"},{"path":"two.txt","size":2,"sha256":"hash-b"}]}`)
+	if err := os.WriteFile(filepath.Join(versionsDir, fullHash+".json"), versionData, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -26,7 +27,7 @@ func TestRunPeerSyncLoadsVersionAndDelegatesPreview(t *testing.T) {
 	var gotObjects []string
 	var stdout, stderr bytes.Buffer
 	code := runWithAllDependencies(
-		[]string{"sync", "peer", "laptop-b", root, `C:\target`, "abc123", "--preview"},
+		[]string{"sync", "peer", "laptop-b", root, `C:\target`, "abcdef12", "--preview"},
 		&stdout,
 		&stderr,
 		func(string) error { return nil },
@@ -41,13 +42,13 @@ func TestRunPeerSyncLoadsVersionAndDelegatesPreview(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("got exit code %d, stderr: %q", code, stderr.String())
 	}
-	if gotHost != "laptop-b" || gotSource != root || gotTarget != `C:\target` || gotVersion != "abc123" || gotMode != transfer.SyncPreview {
+	if gotHost != "laptop-b" || gotSource != root || gotTarget != `C:\target` || gotVersion != fullHash || gotMode != transfer.SyncPreview {
 		t.Fatalf("sync arguments = %q, %q, %q, %q, %q", gotHost, gotSource, gotTarget, gotVersion, gotMode)
 	}
 	if !reflect.DeepEqual(gotObjects, []string{"hash-a", "hash-b"}) {
 		t.Fatalf("objects = %#v, want [hash-a hash-b]", gotObjects)
 	}
-	if stdout.String() != "Peer sync --preview: abc123\nMissing objects: 2\n" {
+	if stdout.String() != "Peer sync --preview: abcdef12\nMissing objects: 2\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }

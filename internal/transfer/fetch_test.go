@@ -26,7 +26,7 @@ func (r *fetchRemote) Load(principal, hash string) (version.Snapshot, error) {
 }
 
 func (r *fetchRemote) ReadObject(principal, versionHash, objectHash string) ([]byte, error) {
-	r.calls = append(r.calls, "object:"+objectHash)
+	r.calls = append(r.calls, "object:"+versionHash+":"+objectHash)
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -59,10 +59,10 @@ func TestFetchDownloadsManifestThenOnlyMissingObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Fetch("alice", remote, version.NewRepository(localRoot), snapshot.Version); err != nil {
+	if err := Fetch("alice", remote, version.NewRepository(localRoot), snapshot.Version[:8]); err != nil {
 		t.Fatal(err)
 	}
-	if len(remote.calls) != 2 || remote.calls[0] != "manifest:alice:"+snapshot.Version || remote.calls[1] != "object:"+snapshot.Files[1].SHA256 {
+	if len(remote.calls) != 2 || remote.calls[0] != "manifest:alice:"+snapshot.Version[:8] || remote.calls[1] != "object:"+snapshot.Version+":"+snapshot.Files[1].SHA256 {
 		t.Fatalf("remote calls = %#v", remote.calls)
 	}
 }

@@ -76,6 +76,41 @@ func TestRunVersionCreateListAndShow(t *testing.T) {
 	}
 }
 
+func TestVersionShortHashCollisionRequiresFullHash(t *testing.T) {
+	root := t.TempDir()
+	versionsDir := filepath.Join(root, ".filesync", "versions")
+	if err := os.MkdirAll(versionsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	first := "deadbeef" + strings.Repeat("a", 56)
+	second := "deadbeef" + strings.Repeat("b", 56)
+	for _, full := range []string{first, second} {
+		data := []byte(`{"version":"` + full + `","files":[]}`)
+		if err := os.WriteFile(filepath.Join(versionsDir, full+".json"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, diagnostic bytes.Buffer
+	if code := run([]string{"version", "show", root, "deadbeef"}, &out, &diagnostic); code != 1 || !strings.Contains(diagnostic.String(), "error: full sha cant be established: 2 or more matches") {
+		t.Fatalf("show short code=%d, out=%q, err=%q", code, out.String(), diagnostic.String())
+	}
+	out.Reset()
+	diagnostic.Reset()
+	if code := run([]string{"version", "list", root}, &out, &diagnostic); code != 0 {
+		t.Fatalf("list code=%d, err=%q", code, diagnostic.String())
+	}
+	if !strings.Contains(out.String(), first) || !strings.Contains(out.String(), second) {
+		t.Fatalf("list omitted full colliding hashes: %q", out.String())
+	}
+	out.Reset()
+	if code := run([]string{"version", "show", root, first}, &out, &diagnostic); code != 0 {
+		t.Fatalf("show full code=%d, err=%q", code, diagnostic.String())
+	}
+	if !strings.Contains(out.String(), `"version":"`+first+`"`) || !strings.Contains(out.String(), `"shortVersion":"deadbeef"`) {
+		t.Fatalf("show full output=%q", out.String())
+	}
+}
+
 func TestRunVersionApplyPreviewPrintsPlan(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "hello.txt"), []byte("old"), 0o644); err != nil {

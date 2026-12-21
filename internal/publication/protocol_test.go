@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filesync/internal/scanner"
@@ -67,6 +68,34 @@ func TestServiceReadsOnlyReferencedObjectsFromAuthorizedVersion(t *testing.T) {
 
 	if _, err := service.ReadObject("alice", snapshot.Version, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("got %v, want access denied for unreferenced object", err)
+	}
+}
+
+func TestServiceReadsObjectByShortVersionAmongUnauthorizedCollision(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := saveSnapshot(t, root)
+	other := snapshot
+	other.Version = snapshot.Version[:8] + strings.Repeat("f", 56)
+	if other.Version == snapshot.Version {
+		other.Version = snapshot.Version[:8] + strings.Repeat("0", 56)
+	}
+	data, err := version.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".filesync", "versions", other.Version+".json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(version.NewRepository(root), Policy{Grants: []Grant{{Principal: "alice", Versions: []string{snapshot.Version}}}})
+	got, err := service.ReadObject("alice", snapshot.Version[:8], snapshot.Files[0].SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "a" {
+		t.Fatalf("object = %q, want a", got)
 	}
 }
 

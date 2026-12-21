@@ -9,13 +9,14 @@ import (
 )
 
 func TestRunTransferLoadsVersionAndDelegatesObjects(t *testing.T) {
+	const fullHash = "abcdef12aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	root := t.TempDir()
 	versionsDir := filepath.Join(root, ".filesync", "versions")
 	if err := os.MkdirAll(versionsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	versionData := []byte(`{"version":"abc123","files":[{"path":"one.txt","size":1,"sha256":"hash-a"},{"path":"copy.txt","size":1,"sha256":"hash-a"},{"path":"two.txt","size":2,"sha256":"hash-b"}]}`)
-	if err := os.WriteFile(filepath.Join(versionsDir, "abc123.json"), versionData, 0o644); err != nil {
+	versionData := []byte(`{"version":"` + fullHash + `","files":[{"path":"one.txt","size":1,"sha256":"hash-a"},{"path":"copy.txt","size":1,"sha256":"hash-a"},{"path":"two.txt","size":2,"sha256":"hash-b"}]}`)
+	if err := os.WriteFile(filepath.Join(versionsDir, fullHash+".json"), versionData, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -23,7 +24,7 @@ func TestRunTransferLoadsVersionAndDelegatesObjects(t *testing.T) {
 	var gotObjects []string
 	var stdout, stderr bytes.Buffer
 	code := runWithDependencies(
-		[]string{"transfer", "laptop-b", root, "abc123"},
+		[]string{"transfer", "laptop-b", root, "abcdef12"},
 		&stdout,
 		&stderr,
 		func(string) error { return nil },
@@ -37,13 +38,13 @@ func TestRunTransferLoadsVersionAndDelegatesObjects(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("got exit code %d, stderr: %q", code, stderr.String())
 	}
-	if gotHost != "laptop-b" || gotRoot != root || gotVersion != "abc123" {
+	if gotHost != "laptop-b" || gotRoot != root || gotVersion != fullHash {
 		t.Fatalf("sender arguments = %q, %q, %q", gotHost, gotRoot, gotVersion)
 	}
 	if !reflect.DeepEqual(gotObjects, []string{"hash-a", "hash-b"}) {
 		t.Fatalf("objects = %#v, want [hash-a hash-b]", gotObjects)
 	}
-	if stdout.String() != "Version transferred: abc123\n" {
+	if stdout.String() != "Version transferred: abcdef12\n" {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }

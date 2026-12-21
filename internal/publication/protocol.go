@@ -2,6 +2,7 @@ package publication
 
 import (
 	"errors"
+	"strings"
 
 	"filesync/internal/version"
 )
@@ -36,6 +37,25 @@ func (s Service) List(principal string) ([]version.Snapshot, error) {
 }
 
 func (s Service) Load(principal, hash string) (version.Snapshot, error) {
+	if len(hash) == version.ShortHashLength {
+		snapshots, err := s.List(principal)
+		if err != nil {
+			return version.Snapshot{}, err
+		}
+		var match *version.Snapshot
+		for i := range snapshots {
+			if strings.HasPrefix(snapshots[i].Version, hash) {
+				if match != nil {
+					return version.Snapshot{}, version.ErrAmbiguousVersionHash
+				}
+				match = &snapshots[i]
+			}
+		}
+		if match == nil {
+			return version.Snapshot{}, ErrVersionNotFound
+		}
+		return *match, nil
+	}
 	snapshot, err := s.repository.Load(hash)
 	if err != nil {
 		return version.Snapshot{}, ErrVersionNotFound
@@ -47,9 +67,9 @@ func (s Service) Load(principal, hash string) (version.Snapshot, error) {
 }
 
 func (s Service) ReadObject(principal, versionHash, objectHash string) ([]byte, error) {
-	snapshot, err := s.repository.Load(versionHash)
+	snapshot, err := s.Load(principal, versionHash)
 	if err != nil {
-		return nil, ErrVersionNotFound
+		return nil, err
 	}
 	if !s.policy.AllowsObject(principal, snapshot, objectHash) {
 		return nil, ErrAccessDenied

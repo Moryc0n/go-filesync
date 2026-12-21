@@ -145,7 +145,7 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 				fmt.Fprintf(stderr, "version fetch failed: %v\n", err)
 				return 1
 			}
-			fmt.Fprintf(stdout, "Version fetched: %s\n", args[4])
+			fmt.Fprintf(stdout, "Version fetched: %s\n", version.ShortHash(args[4]))
 			return 0
 		}
 		return runVersion(args[1:], stdout, stderr)
@@ -178,11 +178,12 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 			objects = append(objects, file.SHA256)
 		}
 
+		versionHash = snapshot.Version
 		if err := transferSender(host, root, versionHash, objects); err != nil {
 			fmt.Fprintf(stderr, "transfer failed: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "Version transferred: %s\n", versionHash)
+		fmt.Fprintf(stdout, "Version transferred: %s\n", version.ShortHash(versionHash))
 		return 0
 	}
 
@@ -193,13 +194,14 @@ func runWithAllDependenciesAndFetch(args []string, stdout io.Writer, stderr io.W
 			fmt.Fprintf(stderr, "load version failed: %v\n", err)
 			return 1
 		}
+		versionHash = snapshot.Version
 		objects := snapshotObjects(snapshot)
 		missing, err := peerSyncSender(host, source, target, versionHash, objects, transfer.SyncMode(args[6]))
 		if err != nil {
 			fmt.Fprintf(stderr, "peer sync failed: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "Peer sync %s: %s\n", args[6], versionHash)
+		fmt.Fprintf(stdout, "Peer sync %s: %s\n", args[6], version.ShortHash(versionHash))
 		fmt.Fprintf(stdout, "Missing objects: %d\n", len(missing))
 		return 0
 	}
@@ -476,7 +478,7 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "save version failed: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "Version: %s\n", snapshot.Version)
+		fmt.Fprintf(stdout, "Version: %s\n", version.ShortHash(snapshot.Version))
 		return 0
 	case "list":
 		snapshots, err := repository.List()
@@ -484,8 +486,17 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "list versions failed: %v\n", err)
 			return 1
 		}
+		shortCounts := make(map[string]int, len(snapshots))
 		for _, snapshot := range snapshots {
-			fmt.Fprintf(stdout, "%s\t%d files\n", snapshot.Version, len(snapshot.Files))
+			shortCounts[version.ShortHash(snapshot.Version)]++
+		}
+		for _, snapshot := range snapshots {
+			short := version.ShortHash(snapshot.Version)
+			if shortCounts[short] > 1 {
+				fmt.Fprintf(stdout, "%s (%s)\t%d files\n", short, snapshot.Version, len(snapshot.Files))
+				continue
+			}
+			fmt.Fprintf(stdout, "%s\t%d files\n", short, len(snapshot.Files))
 		}
 		return 0
 	case "show":
@@ -494,7 +505,11 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "load version failed: %v\n", err)
 			return 1
 		}
-		if err := json.NewEncoder(stdout).Encode(snapshot); err != nil {
+		shown := struct {
+			version.Snapshot
+			ShortVersion string `json:"shortVersion"`
+		}{Snapshot: snapshot, ShortVersion: version.ShortHash(snapshot.Version)}
+		if err := json.NewEncoder(stdout).Encode(shown); err != nil {
 			fmt.Fprintf(stderr, "write version failed: %v\n", err)
 			return 1
 		}
@@ -507,13 +522,13 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "version apply failed: %v\n", err)
 				if result.RollbackVersion != "" {
 					fmt.Fprintln(stderr, "Target may be partially modified; automatic rollback was not performed.")
-					fmt.Fprintf(stderr, "Rollback version: %s\n", result.RollbackVersion)
+					fmt.Fprintf(stderr, "Rollback version: %s\n", version.ShortHash(result.RollbackVersion))
 					fmt.Fprintf(stderr, "Restore manually: filesync version apply %s '%s' --apply --delete\n", result.RollbackVersion, strings.ReplaceAll(root, "'", "''"))
 				}
 				return 1
 			}
 			fmt.Fprintln(stdout, "Version applied")
-			fmt.Fprintf(stdout, "Rollback version: %s\n", result.RollbackVersion)
+			fmt.Fprintf(stdout, "Rollback version: %s\n", version.ShortHash(result.RollbackVersion))
 			removed := 0
 			if deleteExtra {
 				removed = len(result.Plan.Remove)

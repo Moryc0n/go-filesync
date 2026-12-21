@@ -23,9 +23,6 @@ type ApplyResult struct {
 
 func (r Repository) Apply(hash, target string, options ApplyOptions) (ApplyResult, error) {
 	result := ApplyResult{}
-	if !validObjectHash(hash) {
-		return result, fmt.Errorf("invalid version hash")
-	}
 	if err := checkPathChain(target); err != nil {
 		return result, err
 	}
@@ -36,6 +33,14 @@ func (r Repository) Apply(hash, target string, options ApplyOptions) (ApplyResul
 		if err := checkPathChain(filepath.Join(r.filesyncRoot(), directory)); err != nil {
 			return result, err
 		}
+	}
+	resolved, err := r.ResolveVersionHash(hash)
+	if err != nil {
+		return result, err
+	}
+	hash = resolved
+	if !validObjectHash(hash) {
+		return result, fmt.Errorf("invalid version hash")
 	}
 	if err := checkPathChain(filepath.Join(r.filesyncRoot(), "versions", hash+".json")); err != nil {
 		return result, err
