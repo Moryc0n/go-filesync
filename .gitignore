@@ -11,3 +11,4 @@ old.json
 
 # Repository-local version store
 .filesync/
+dist/
