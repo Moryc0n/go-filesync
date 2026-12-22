@@ -186,58 +186,72 @@ filesync version apply <hash> <folder> --apply --delete
 
 ## Обмен версиями по SSH
 
-### На компьютере-источнике
+Tailscale соединяет ПК по сети, SSH выполняет вход на ПК-источник, а `filesync` передаёт версию. На обоих ПК нужны Tailscale и готовый бинарник `filesync`; Go для запуска не требуется. Учётка для SSH создаётся **на том ПК, к которому подключаются**. Адреса ПК смотри в Tailscale.
 
-1. Создай версию в папке-репозитории:
+**Ограничение текущей версии:** `version fetch` запускает на источнике `powershell` и `filesync.exe`, поэтому для пары Windows/Mac сейчас поддерживается **Windows → Mac**. Обратное SSH-подключение настроить можно, но загрузка версии с Mac через `version fetch` пока не реализована.
+
+### Windows отдаёт версию, Mac получает
+
+1. **На Windows, PowerShell от администратора:** запусти OpenSSH Server (`sshd`) и создай обычную учётку для входа с Mac. Если служба уже работает, повторно запускать её не нужно.
+
+   ```powershell
+   Set-Service sshd -StartupType Automatic
+   Start-Service sshd
+   New-LocalUser -Name 'filesync_mac' -Password (Read-Host 'пароль_новой_учётки' -AsSecureString)
+   ```
+
+2. **На Mac, Terminal:** создай SSH-ключ и выведи его публичную часть:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/filesync_win
+   cat ~/.ssh/filesync_win.pub
+   ```
+
+3. **На Windows:** добавь показанный публичный ключ одной строкой в `C:\Users\filesync_mac\.ssh\authorized_keys` новой учётки. Приватный ключ с Mac не копируй. Дай `filesync_mac` право читать репозиторий и добавь папку с `filesync.exe` в её `Path`.
+
+4. **На Mac:** добавь в `~/.ssh/config` запись, чтобы `filesync` тоже находил нужный ключ:
+
+   ```sshconfig
+   Host filesync-win
+     HostName <WIN-TAILSCALE-IP>
+     User filesync_mac
+     IdentityFile ~/.ssh/filesync_win
+     IdentitiesOnly yes
+   ```
+
+   Если задал ключу парольную фразу, перед `fetch` добавь его в агент: `ssh-add ~/.ssh/filesync_win`. Проверь вход: `ssh filesync-win whoami`. Вывод `whoami` — имя `principal` для `.filesync/policy.json` **на Windows**. Например, для `WIN-PC\filesync_mac`:
+
+   ```json
+   {"grants": [{"principal": "WIN-PC\\filesync_mac", "allExisting": true}]}
+   ```
+
+   Вместо `allExisting` можно перечислить полные хеши в `versions`. Если SSH-вход не работает, к `fetch` пока не переходи.
+
+5. **На Windows:** создай версию и запиши её полный хеш:
 
    ```powershell
    filesync version create C:\path\to\repository
    ```
 
-2. Разреши публикацию в `C:\path\to\repository\.filesync\policy.json`. Например, для разрешения всех уже существующих версий:
+6. **На Mac, в папке-получателе:** загрузи эту версию:
 
-   ```json
-   {
-     "grants": [
-       {
-         "principal": "WIN-SOURCE\\alice",
-         "allExisting": true
-       }
-     ]
-   }
+   ```sh
+   filesync version fetch filesync-win 'C:\path\to\repository' <FULL-VERSION-HASH>
    ```
 
-   Значение `principal` должно совпасть с именем Windows-учётной записи, под которой получатель входит по SSH на источник (формат `КОМПЬЮТЕР\пользователь` или `ДОМЕН\пользователь`). Имя можно проверить командой `whoami` в этой SSH-сессии. Для каждого principal нужна отдельная учётная запись. Вместо общего `allExisting` можно перечислить конкретные полные hash-ы в `versions`.
+   `fetch` сохраняет версию в локальный `.filesync`, но не меняет рабочие файлы. Для применения используй `filesync version apply <FULL-VERSION-HASH> . --apply`.
 
-3. На компьютере-источнике добавь папку с `filesync.exe` в пользовательскую переменную `Path` Windows. После этого переподключись по SSH.
+### Mac отдаёт версию, Windows получает
 
-### На компьютере-получателе
-
-Перейди в папку, куда нужно загрузить историю, и выполни:
-
-```powershell
-$peer = "user@example.com"
-$version = "сюда-полный-hash-версии"
-filesync version fetch $peer C:\path\to\repository $version
-```
-
-Подставь свой SSH-адрес в `$peer`, hash из `version create` -- в `$version`, а путь источника -- в `C:\path\to\repository`. `principal` на источнике определяется по вошедшей SSH-учётке, а не по значению `$peer`.
-
-Это PowerShell-синтаксис. В Linux/macOS с Bash переменные задаются без `$` слева, а в команду подставляются с `$`:
+**На Mac:** включи *System Settings → General → Sharing → Remote Login*. В *Allow access for → Only these users* выбери локальную учётку Mac. При необходимости создай её в Terminal:
 
 ```sh
-peer='user@example.com'
-version='сюда-полный-hash-версии'
-filesync version fetch "$peer" /path/to/repository "$version"
+sudo sysadminctl -addUser filesync_win -password -
 ```
 
-Команда скачивает snapshot и нужные объекты в `.filesync` текущей папки. Она не применяет версию к рабочим файлам. Чтобы применить её, выполни `version apply` с тем же hash.
+Последний `-` запрашивает пароль интерактивно; это не пустой пароль. **На Windows** можно проверить SSH-вход командой `ssh filesync_win@<MAC-TAILSCALE-IP>`. Но `filesync version fetch` из Windows с источником Mac в текущей реализации не работает.
 
-### Про principal и доступ
-
-SSH отвечает за соединение и вход на ПК-источник. Источник сам определяет principal по Windows-учётной записи текущего процесса; клиент не может указать его в команде публикации. `policy.json` дополнительно проверяет, разрешена ли запрошенная версия этому principal.
-
-Важно: если SSH-учётке доступно чтение файлов `.filesync` напрямую или запуск произвольных команд, она может обойти проверки `filesync`. Для строгого ограничения скачивания настрой права файловой системы и ограничение SSH-команд на источнике.
+SSH-учётка с прямым доступом к `.filesync` может читать его в обход `policy.json`; policy не является строгой изоляцией файлов.
 
 ## Разработка
 
